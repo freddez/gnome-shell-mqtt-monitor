@@ -4,5 +4,5 @@
   "description": "Shows MQTT values in the top bar (using a single mosquitto_sub process).",
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
   "settings-schema": "org.gnome.shell.extensions.mqtt-monitor",
-  "url": ""
+  "url": "https://github.com/freddez/gnome-shell-mqtt-monitor"
 }
