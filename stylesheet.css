@@ -1,0 +1,13 @@
+.mqtt-monitor-box {
+  spacing: 12px;
+}
+
+.mqtt-monitor-value {
+  font-feature-settings: "tnum";
+}
+
+.mqtt-monitor-time {
+  font-size: 0.85em;
+  color: #999;
+  padding-left: 24px;
+}
