@@ -3,6 +3,8 @@
 Shows values published on an MQTT broker in the GNOME top bar.
 A **single** `mosquitto_sub` process is spawned for all topics.
 
+![Values in the top bar, with the menu open](docs/screenshot.png)
+
 ## Requirements
 
 - GNOME Shell 45 to 51
