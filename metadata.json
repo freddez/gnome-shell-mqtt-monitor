@@ -1,7 +1,7 @@
 {
   "uuid": "mqtt-monitor@fredz",
   "name": "MQTT Monitor",
-  "description": "Shows MQTT values in the top bar (using a single mosquitto_sub process).",
+  "description": "Shows values published on an MQTT broker in the top bar, with an optional label, unit, color and icon for each topic.\n\nRequires mosquitto_sub, which must be installed separately (package mosquitto-clients on Debian and Ubuntu).",
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
   "settings-schema": "org.gnome.shell.extensions.mqtt-monitor",
   "url": "https://github.com/freddez/gnome-shell-mqtt-monitor"

@@ -37,6 +37,10 @@ them): they are written to `$XDG_RUNTIME_DIR/mqtt-monitor/mosquitto_sub` (mode 0
 which `mosquitto_sub` reads through `XDG_CONFIG_HOME`.
 The password is stored in plain text in dconf.
 
+## License
+
+GPL-3.0-or-later (see `LICENSE`), except for the icons, see below.
+
 ## Credits
 
 The icons in `icons/` come from [Material Design Icons](https://pictogrammers.com/library/mdi/)
