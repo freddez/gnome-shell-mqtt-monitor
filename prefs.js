@@ -76,18 +76,25 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         const rebuild = () => {
             for (const r of rows)
                 topicsGroup.remove(r);
-            rows = topics.map((t, i) => this._buildTopicRow(t, i, topics.length, {
+            rows = topics.map((t, i) => this._buildTopicRow(t, {
                 changed: save,
                 remove: () => {
                     topics.splice(i, 1);
                     save();
                     rebuild();
                 },
-                move: delta => {
-                    const [item] = topics.splice(i, 1);
-                    topics.splice(i + delta, 0, item);
+                drop: dragged => {
+                    const from = rows.indexOf(dragged);
+                    if (from < 0 || from === i)
+                        return false;
+                    topics.splice(i, 0, ...topics.splice(from, 1));
                     save();
-                    rebuild();
+                    // Let the drag finish before destroying its source row
+                    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                        rebuild();
+                        return GLib.SOURCE_REMOVE;
+                    });
+                    return true;
                 },
             }));
             for (const r of rows)
@@ -104,7 +111,7 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         rebuild();
     }
 
-    _buildTopicRow(t, index, count, cb) {
+    _buildTopicRow(t, cb) {
         const row = new Adw.ExpanderRow({
             title: GLib.markup_escape_text(t.label || t.topic || '(new topic)', -1),
             subtitle: GLib.markup_escape_text(t.topic, -1),
@@ -114,6 +121,26 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
             row.title = GLib.markup_escape_text(t.label || t.topic || '(new topic)', -1);
             row.subtitle = GLib.markup_escape_text(t.topic, -1);
         };
+
+        // Drag handle: dropping a row on another one takes its position
+        const handle = new Gtk.Image({
+            icon_name: 'list-drag-handle-symbolic',
+            tooltip_text: 'Drag to reorder',
+            cursor: Gdk.Cursor.new_from_name('grab', null),
+            css_classes: ['dim-label'],
+        });
+        const source = new Gtk.DragSource({actions: Gdk.DragAction.MOVE});
+        source.connect('prepare', (_source, x, y) => {
+            const [, hotX, hotY] = handle.translate_coordinates(row, x, y);
+            source.set_icon(new Gtk.WidgetPaintable({widget: row}).get_current_image(), hotX, hotY);
+            return Gdk.ContentProvider.new_for_value(row);
+        });
+        handle.add_controller(source);
+        row.add_prefix(handle);
+
+        const target = Gtk.DropTarget.new(Adw.ExpanderRow.$gtype, Gdk.DragAction.MOVE);
+        target.connect('drop', (_target, dragged) => cb.drop(dragged));
+        row.add_controller(target);
 
         const headerIcon = new Gtk.Image();
         row.add_prefix(headerIcon);
@@ -133,21 +160,14 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         });
         row.add_suffix(colorButton);
 
-        const mkButton = (icon, tooltip, sensitive, handler) => {
-            const b = new Gtk.Button({
-                icon_name: icon,
-                tooltip_text: tooltip,
-                valign: Gtk.Align.CENTER,
-                sensitive,
-                css_classes: ['flat'],
-            });
-            b.connect('clicked', handler);
-            row.add_suffix(b);
-            return b;
-        };
-        mkButton('go-up-symbolic', 'Move up', index > 0, () => cb.move(-1));
-        mkButton('go-down-symbolic', 'Move down', index < count - 1, () => cb.move(1));
-        mkButton('user-trash-symbolic', 'Remove', true, () => cb.remove());
+        const removeButton = new Gtk.Button({
+            icon_name: 'user-trash-symbolic',
+            tooltip_text: 'Remove',
+            valign: Gtk.Align.CENTER,
+            css_classes: ['flat'],
+        });
+        removeButton.connect('clicked', () => cb.remove());
+        row.add_suffix(removeButton);
 
         const mkEntry = (title, key) => {
             const e = new Adw.EntryRow({title, text: t[key]});
