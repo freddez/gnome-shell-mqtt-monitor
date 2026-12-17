@@ -8,6 +8,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import {getIcon, loadEntries, migrateSettings} from './entries.js';
+
 const RESTART_DELAY_S = 10;
 const SETTINGS_DEBOUNCE_MS = 500;
 
@@ -176,6 +178,7 @@ class MqttClient {
 export default class MqttMonitorExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
+        migrateSettings(this._settings);
 
         this._button = new PanelMenu.Button(0.0, this.metadata.name, false);
         this._box = new St.BoxLayout({style_class: 'panel-status-menu-box mqtt-monitor-box'});
@@ -189,6 +192,13 @@ export default class MqttMonitorExtension extends Extension {
         this._button.menu.addAction('Settings', () => this.openPreferences());
 
         Main.panel.addToStatusArea(this.uuid, this._button);
+
+        this._tooltip = new St.Label({style_class: 'mqtt-monitor-tooltip', visible: false});
+        Main.layoutManager.addTopChrome(this._tooltip);
+        this._button.menu.connect('open-state-changed', (_menu, open) => {
+            if (open)
+                this._tooltip.hide();
+        });
 
         this._client = new MqttClient(
             (topic, payload) => this._onMessage(topic, payload),
@@ -216,6 +226,8 @@ export default class MqttMonitorExtension extends Extension {
         this._client.stop();
         this._client = null;
         this._button.destroy();
+        this._tooltip.destroy();
+        this._tooltip = null;
         this._button = null;
         this._box = null;
         this._statusItem = null;
@@ -225,25 +237,46 @@ export default class MqttMonitorExtension extends Extension {
     }
 
     _reload() {
-        const topics = this._settings.get_value('topics').deepUnpack()
-            .map(([topic, label, unit, color]) => ({topic: topic.trim(), label, unit, color}))
+        const topics = loadEntries(this._settings)
+            .map(t => ({...t, topic: t.topic.trim()}))
             .filter(t => t.topic);
 
+        this._tooltip.hide();
         this._box.destroy_all_children();
         this._itemsSection.removeAll();
 
         this._entries = topics.map(t => {
             const color = sanitizeColor(t.color);
             const style = color ? `color: ${color};` : '';
+            const gicon = getIcon(this.path, t.icon);
+
+            const panelItem = new St.BoxLayout({style_class: 'mqtt-monitor-entry'});
+            if (gicon) {
+                panelItem.add_child(new St.Icon({
+                    gicon,
+                    style,
+                    style_class: 'mqtt-monitor-icon',
+                    y_align: Clutter.ActorAlign.CENTER,
+                }));
+                panelItem.reactive = true;
+                panelItem.track_hover = true;
+                panelItem.connect('notify::hover',
+                    () => this._updateTooltip(panelItem, t.label || t.topic));
+            }
             const panelLabel = new St.Label({
                 y_align: Clutter.ActorAlign.CENTER,
                 style_class: 'mqtt-monitor-value',
                 style,
             });
-            this._box.add_child(panelLabel);
+            panelItem.add_child(panelLabel);
+            this._box.add_child(panelItem);
 
             const item = new PopupMenu.PopupMenuItem('', {reactive: false});
             item.label.style = style;
+            if (gicon) {
+                item.insert_child_below(
+                    new St.Icon({gicon, style, style_class: 'popup-menu-icon'}), item.label);
+            }
             const time = new St.Label({
                 style_class: 'mqtt-monitor-time',
                 x_expand: true,
@@ -253,7 +286,7 @@ export default class MqttMonitorExtension extends Extension {
             item.add_child(time);
             this._itemsSection.addMenuItem(item);
 
-            const entry = {...t, panelLabel, item, time, value: null};
+            const entry = {...t, hasIcon: gicon !== null, panelLabel, item, time, value: null};
             this._render(entry);
             return entry;
         });
@@ -274,10 +307,30 @@ export default class MqttMonitorExtension extends Extension {
         });
     }
 
+    /** Show the entry name below its panel item while it is hovered. */
+    _updateTooltip(actor, text) {
+        if (!actor.hover || this._button.menu.isOpen) {
+            this._tooltip.hide();
+            return;
+        }
+        this._tooltip.text = text;
+        this._tooltip.show();
+
+        const monitor = Main.layoutManager.findMonitorForActor(actor);
+        const [x, y] = actor.get_transformed_position();
+        const [width, height] = actor.get_transformed_size();
+        const [, , tipWidth] = this._tooltip.get_preferred_size();
+        const tipX = x + (width - tipWidth) / 2;
+        const maxX = monitor.x + monitor.width - tipWidth;
+        this._tooltip.set_position(
+            Math.round(Math.max(monitor.x, Math.min(tipX, maxX))),
+            Math.round(y + height));
+    }
+
     _render(entry) {
         const value = entry.value ?? '–';
         const unit = entry.value !== null && entry.unit ? ` ${entry.unit}` : '';
-        const prefix = entry.label ? `${entry.label} ` : '';
+        const prefix = entry.label && !entry.hasIcon ? `${entry.label} ` : '';
         entry.panelLabel.text = `${prefix}${value}${unit}`;
         entry.item.label.text = `${entry.label || entry.topic}: ${value}${unit}`;
     }

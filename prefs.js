@@ -5,6 +5,8 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+import {ICONS, getIcon, loadEntries, migrateSettings, saveEntries} from './entries.js';
+
 const DEFAULT_COLOR = '#ffffff';
 
 function rgbaToHex(rgba) {
@@ -15,6 +17,7 @@ function rgbaToHex(rgba) {
 export default class MqttMonitorPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
+        migrateSettings(settings);
         window._settings = settings;
         window.set_default_size(720, 640);
 
@@ -65,14 +68,10 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         });
         page.add(topicsGroup);
 
-        let topics = settings.get_value('topics').deepUnpack()
-            .map(([topic, label, unit, color]) => ({topic, label, unit, color}));
+        const topics = loadEntries(settings);
         let rows = [];
 
-        const save = () => {
-            settings.set_value('topics', new GLib.Variant('a(ssss)',
-                topics.map(t => [t.topic, t.label, t.unit, t.color])));
-        };
+        const save = () => saveEntries(settings, topics);
 
         const rebuild = () => {
             for (const r of rows)
@@ -96,7 +95,7 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         };
 
         addButton.connect('clicked', () => {
-            topics.push({topic: '', label: '', unit: '', color: DEFAULT_COLOR});
+            topics.push({topic: '', label: '', unit: '', color: DEFAULT_COLOR, icon: ''});
             save();
             rebuild();
             rows.at(-1).expanded = true;
@@ -115,6 +114,9 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
             row.title = GLib.markup_escape_text(t.label || t.topic || '(new topic)', -1);
             row.subtitle = GLib.markup_escape_text(t.topic, -1);
         };
+
+        const headerIcon = new Gtk.Image();
+        row.add_prefix(headerIcon);
 
         // Color (preview in the row header)
         const rgba = new Gdk.RGBA();
@@ -159,7 +161,105 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         mkEntry('Topic', 'topic');
         mkEntry('Label', 'label');
         mkEntry('Unit', 'unit');
+        row.add_row(this._buildIconRow(t, headerIcon, cb.changed));
 
         return row;
+    }
+
+    _buildIconRow(t, headerIcon, changed) {
+        const row = new Adw.ActionRow({
+            title: 'Icon',
+            subtitle: 'Replaces the label in the top bar; the label is shown on hover',
+        });
+        const image = new Gtk.Image();
+        const name = new Gtk.Label();
+        const content = new Gtk.Box({spacing: 6});
+        content.append(image);
+        content.append(name);
+        const button = new Gtk.MenuButton({child: content, valign: Gtk.Align.CENTER});
+        row.add_suffix(button);
+        row.activatable_widget = button;
+
+        const refresh = () => {
+            const gicon = getIcon(this.path, t.icon);
+            for (const img of [image, headerIcon]) {
+                img.gicon = gicon;
+                img.visible = gicon !== null;
+            }
+            name.label = ICONS.find(i => i.id === t.icon)?.title ?? 'None';
+        };
+        refresh();
+
+        // Built on first use: one grid per topic would slow the window down
+        button.set_create_popup_func(() => {
+            button.popover ??= this._buildIconPopover(id => {
+                t.icon = id;
+                refresh();
+                changed();
+            });
+        });
+        return row;
+    }
+
+    _buildIconPopover(onSelected) {
+        const popover = new Gtk.Popover();
+        const select = id => {
+            popover.popdown();
+            onSelected(id);
+        };
+
+        const search = new Gtk.SearchEntry({placeholder_text: 'Search icons', hexpand: true});
+        const none = new Gtk.Button({label: 'None', tooltip_text: 'Show the label instead'});
+        none.connect('clicked', () => select(''));
+        const header = new Gtk.Box({spacing: 6});
+        header.append(search);
+        header.append(none);
+
+        const grid = new Gtk.FlowBox({
+            selection_mode: Gtk.SelectionMode.NONE,
+            activate_on_single_click: true,
+            homogeneous: true,
+            min_children_per_line: 8,
+            max_children_per_line: 8,
+            valign: Gtk.Align.START,
+        });
+        const icons = new Map();
+        for (const icon of ICONS) {
+            const child = new Gtk.FlowBoxChild({
+                tooltip_text: icon.title,
+                child: new Gtk.Image({
+                    gicon: getIcon(this.path, icon.id),
+                    pixel_size: 24,
+                    margin_top: 6,
+                    margin_bottom: 6,
+                    margin_start: 6,
+                    margin_end: 6,
+                }),
+            });
+            child.update_property([Gtk.AccessibleProperty.LABEL], [icon.title]);
+            icons.set(child, icon);
+            grid.append(child);
+        }
+        grid.connect('child-activated', (_grid, child) => select(icons.get(child).id));
+        grid.set_filter_func(child => {
+            const {id, title, keywords} = icons.get(child);
+            const text = `${id} ${title} ${keywords}`.toLowerCase();
+            return search.text.toLowerCase().split(/\s+/).every(word => text.includes(word));
+        });
+        search.connect('search-changed', () => grid.invalidate_filter());
+
+        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6});
+        box.append(header);
+        box.append(new Gtk.ScrolledWindow({
+            child: grid,
+            hscrollbar_policy: Gtk.PolicyType.NEVER,
+            min_content_height: 280,
+        }));
+        popover.child = box;
+        popover.connect('show', () => {
+            search.text = '';
+            search.grab_focus();
+        });
+        return popover;
     }
 }

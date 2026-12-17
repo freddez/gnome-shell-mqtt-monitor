@@ -20,7 +20,9 @@ gnome-extensions prefs mqtt-monitor@fredz
 
 - **Server**: host, port, username, password.
 - **Topics**: list of topics (MQTT wildcards `+` and `#` are supported), each with a
-  label, a unit and a color. The list order is the display order.
+  label, a unit, a color and an icon. The list order is the display order.
+  When an icon is set, it replaces the label in the top bar, and the label is shown on
+  hover.
 
 Any change restarts `mosquitto_sub`. If it exits (unreachable broker, etc.), it is
 restarted every 10 s; the last error message is shown in the menu.
@@ -31,3 +33,8 @@ The username and password are not passed on the command line (where `ps` would s
 them): they are written to `$XDG_RUNTIME_DIR/mqtt-monitor/mosquitto_sub` (mode 0600),
 which `mosquitto_sub` reads through `XDG_CONFIG_HOME`.
 The password is stored in plain text in dconf.
+
+## Credits
+
+The icons in `icons/` come from [Material Design Icons](https://pictogrammers.com/library/mdi/)
+7.4.47 by Pictogrammers, under the Apache 2.0 license (see `icons/LICENSE`).

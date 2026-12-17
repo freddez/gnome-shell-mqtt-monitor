@@ -1,6 +1,6 @@
 UUID := mqtt-monitor@fredz
 DEST := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
-FILES := metadata.json extension.js prefs.js stylesheet.css schemas
+FILES := metadata.json extension.js prefs.js entries.js stylesheet.css schemas icons
 
 .PHONY: schemas install uninstall pack clean
 
@@ -15,7 +15,7 @@ uninstall:
 	rm -rf $(DEST)
 
 pack:
-	gnome-extensions pack --force .
+	gnome-extensions pack --force --extra-source=entries.js --extra-source=icons .
 
 clean:
 	rm -f schemas/gschemas.compiled $(UUID).shell-extension.zip

@@ -2,6 +2,21 @@
   spacing: 12px;
 }
 
+.mqtt-monitor-entry {
+  spacing: 4px;
+}
+
+.mqtt-monitor-icon {
+  icon-size: 16px;
+}
+
+.mqtt-monitor-tooltip {
+  background-color: rgba(40, 40, 40, 0.95);
+  color: #fff;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
 .mqtt-monitor-value {
   font-feature-settings: "tnum";
 }

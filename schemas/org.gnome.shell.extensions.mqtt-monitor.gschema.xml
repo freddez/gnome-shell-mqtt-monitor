@@ -20,8 +20,13 @@
     </key>
     <key name="topics" type="a(ssss)">
       <default>[]</default>
+      <summary>Monitored topics (deprecated)</summary>
+      <description>Former list of (topic, label, unit, color), only read to migrate it to 'entries'.</description>
+    </key>
+    <key name="entries" type="aa{sv}">
+      <default>[]</default>
       <summary>Monitored topics</summary>
-      <description>List of (topic, label, unit, color).</description>
+      <description>List of dictionaries with the string keys topic, label, unit, color and icon. The icon is empty or the id of a bundled icon, such as 'mdi:thermometer'.</description>
     </key>
   </schema>
 </schemalist>
