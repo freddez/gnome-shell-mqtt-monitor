@@ -1,6 +1,7 @@
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
@@ -105,22 +106,24 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
             topics.push({topic: '', label: '', unit: '', color: DEFAULT_COLOR, icon: ''});
             save();
             rebuild();
-            rows.at(-1).expanded = true;
+            rows.at(-1).edit();
         });
 
         rebuild();
     }
 
     _buildTopicRow(t, cb) {
-        const row = new Adw.ExpanderRow({
-            title: GLib.markup_escape_text(t.label || t.topic || '(new topic)', -1),
-            subtitle: GLib.markup_escape_text(t.topic, -1),
-        });
+        const row = new Adw.ActionRow();
+        const headerIcon = new Gtk.Image();
+        row.add_prefix(headerIcon);
 
-        const refreshTitle = () => {
+        const refresh = () => {
             row.title = GLib.markup_escape_text(t.label || t.topic || '(new topic)', -1);
             row.subtitle = GLib.markup_escape_text(t.topic, -1);
+            headerIcon.gicon = getIcon(this.path, t.icon);
+            headerIcon.visible = headerIcon.gicon !== null;
         };
+        refresh();
 
         // Drag handle: dropping a row on another one takes its position
         const handle = new Gtk.Image({
@@ -138,14 +141,20 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         handle.add_controller(source);
         row.add_prefix(handle);
 
-        const target = Gtk.DropTarget.new(Adw.ExpanderRow.$gtype, Gdk.DragAction.MOVE);
+        const target = Gtk.DropTarget.new(Adw.ActionRow.$gtype, Gdk.DragAction.MOVE);
         target.connect('drop', (_target, dragged) => cb.drop(dragged));
         row.add_controller(target);
 
-        const headerIcon = new Gtk.Image();
-        row.add_prefix(headerIcon);
+        const removeButton = new Gtk.Button({
+            icon_name: 'user-trash-symbolic',
+            tooltip_text: 'Remove',
+            valign: Gtk.Align.CENTER,
+            css_classes: ['flat'],
+        });
+        removeButton.connect('clicked', () => cb.remove());
+        row.add_suffix(removeButton);
 
-        // Color (preview in the row header)
+        // Color (also editable in the topic window)
         const rgba = new Gdk.RGBA();
         if (!rgba.parse(t.color || DEFAULT_COLOR))
             rgba.parse(DEFAULT_COLOR);
@@ -160,33 +169,75 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         });
         row.add_suffix(colorButton);
 
-        const removeButton = new Gtk.Button({
-            icon_name: 'user-trash-symbolic',
-            tooltip_text: 'Remove',
+        row.edit = () => this._openTopicWindow(t, row.get_root(), colorButton, () => {
+            refresh();
+            cb.changed();
+        });
+        const editButton = new Gtk.Button({
+            icon_name: 'document-edit-symbolic',
+            tooltip_text: 'Edit',
             valign: Gtk.Align.CENTER,
             css_classes: ['flat'],
         });
-        removeButton.connect('clicked', () => cb.remove());
-        row.add_suffix(removeButton);
+        editButton.connect('clicked', () => row.edit());
+        row.add_suffix(editButton);
+
+        return row;
+    }
+
+    // Adw.Dialog would need GNOME 46
+    _openTopicWindow(t, parent, rowColorButton, changed) {
+        const group = new Adw.PreferencesGroup({
+            margin_top: 12,
+            margin_bottom: 24,
+            margin_start: 24,
+            margin_end: 24,
+        });
 
         const mkEntry = (title, key) => {
             const e = new Adw.EntryRow({title, text: t[key]});
             e.connect('changed', () => {
                 t[key] = e.text;
-                refreshTitle();
-                cb.changed();
+                changed();
             });
-            row.add_row(e);
+            group.add(e);
         };
         mkEntry('Topic', 'topic');
         mkEntry('Label', 'label');
         mkEntry('Unit', 'unit');
-        row.add_row(this._buildIconRow(t, headerIcon, cb.changed));
 
-        return row;
+        const colorRow = new Adw.ActionRow({title: 'Color'});
+        const colorButton = new Gtk.ColorDialogButton({
+            dialog: rowColorButton.dialog,
+            valign: Gtk.Align.CENTER,
+        });
+        rowColorButton.bind_property('rgba', colorButton, 'rgba',
+            GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.BIDIRECTIONAL);
+        colorRow.add_suffix(colorButton);
+        colorRow.activatable_widget = colorButton;
+        group.add(colorRow);
+
+        group.add(this._buildIconRow(t, changed));
+
+        const content = new Adw.ToolbarView({content: group});
+        content.add_top_bar(new Adw.HeaderBar());
+        const window = new Adw.Window({
+            title: 'Edit Topic',
+            transient_for: parent,
+            modal: true,
+            default_width: 480,
+            content,
+        });
+        const shortcuts = new Gtk.ShortcutController();
+        shortcuts.add_shortcut(new Gtk.Shortcut({
+            trigger: Gtk.ShortcutTrigger.parse_string('Escape'),
+            action: Gtk.NamedAction.new('window.close'),
+        }));
+        window.add_controller(shortcuts);
+        window.present();
     }
 
-    _buildIconRow(t, headerIcon, changed) {
+    _buildIconRow(t, changed) {
         const row = new Adw.ActionRow({
             title: 'Icon',
             subtitle: 'Replaces the label in the top bar; the label is shown on hover',
@@ -201,16 +252,13 @@ export default class MqttMonitorPreferences extends ExtensionPreferences {
         row.activatable_widget = button;
 
         const refresh = () => {
-            const gicon = getIcon(this.path, t.icon);
-            for (const img of [image, headerIcon]) {
-                img.gicon = gicon;
-                img.visible = gicon !== null;
-            }
+            image.gicon = getIcon(this.path, t.icon);
+            image.visible = image.gicon !== null;
             name.label = ICONS.find(i => i.id === t.icon)?.title ?? 'None';
         };
         refresh();
 
-        // Built on first use: one grid per topic would slow the window down
+        // Built on first use: the icon grid would slow the window down
         button.set_create_popup_func(() => {
             button.popover ??= this._buildIconPopover(id => {
                 t.icon = id;

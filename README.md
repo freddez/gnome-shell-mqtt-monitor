@@ -21,7 +21,7 @@ gnome-extensions prefs mqtt-monitor@fredz
 - **Server**: host, port, username, password.
 - **Topics**: list of topics (MQTT wildcards `+` and `#` are supported), each with a
   label, a unit, a color and an icon. The list order is the display order;
-  drag a topic by its handle to move it.
+  edit a topic with its pencil button, drag it by its handle to move it.
   When an icon is set, it replaces the label in the top bar, and the label is shown on
   hover.
 
